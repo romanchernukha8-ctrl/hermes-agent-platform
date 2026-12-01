@@ -21,6 +21,22 @@
     mode: "0644"
   notify: Restart monitoring
 
+- name: Render monitoring secrets (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ monitoring_dir }}/.env"
+    mode: "0600"
+  no_log: true
+  notify: Restart monitoring
+
+- name: Copy Grafana provisioning and dashboards
+  ansible.builtin.copy:
+    src: grafana/
+    dest: "{{ monitoring_dir }}/grafana/"
+    mode: "0644"
+    directory_mode: "0755"
+  notify: Restart monitoring
+
 - name: Start monitoring stack
   community.docker.docker_compose_v2:
     project_src: "{{ monitoring_dir }}"
