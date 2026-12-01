@@ -1,0 +1,6 @@
+---
+- name: Provision Hermes server
+  hosts: hermes
+  become: true
+  roles:
+    - common
