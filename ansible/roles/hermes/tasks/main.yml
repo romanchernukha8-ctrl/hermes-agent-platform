@@ -1,0 +1,50 @@
+---
+- name: Create project directory
+  ansible.builtin.file:
+    path: "{{ hermes_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create data directory (owned by container user)
+  ansible.builtin.file:
+    path: "{{ hermes_dir }}/data"
+    state: directory
+    owner: "{{ hermes_uid }}"
+    group: "{{ hermes_uid }}"
+    mode: "0700"
+
+- name: Copy docker-compose.yml
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../docker-compose.yml"
+    dest: "{{ hermes_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart hermes
+
+- name: Copy Hermes config
+  ansible.builtin.copy:
+    src: config.yaml
+    dest: "{{ hermes_dir }}/data/config.yaml"
+    owner: "{{ hermes_uid }}"
+    group: "{{ hermes_uid }}"
+    mode: "0640"
+  notify: Restart hermes
+
+- name: Render secrets (.env) from Vault
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ hermes_dir }}/data/.env"
+    owner: "{{ hermes_uid }}"
+    group: "{{ hermes_uid }}"
+    mode: "0600"
+  no_log: true
+  notify: Restart hermes
+
+- name: Start Hermes stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ hermes_dir }}"
+    state: present
+  when: not ansible_check_mode
