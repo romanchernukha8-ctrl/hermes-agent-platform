@@ -1,8 +1,8 @@
 # Hermes Agent Platform
 
-Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned and the bot is deployed with one Ansible command.
+Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed and monitoring with Telegram alerts is set up with one Ansible command.
 
-The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, and (next stages) monitoring, backups and CI/CD.
+The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, and (next stages) backups and CI/CD.
 
 ## Architecture
 
@@ -11,9 +11,16 @@ The goal of this project is the infrastructure around the agent: secure provisio
 Workstation  ─────────────────────►  Ubuntu server
 (git repo)                            ├── ufw · SSH hardening · fail2ban
                                       └── Docker
-                                           └── Hermes Agent ──► OpenRouter (LLM)
-                                                   ▲
-Telegram  ──►  Telegram Bot API  ──────────────────┘
+                                           ├── Hermes Agent ──► OpenRouter (LLM)
+                                           │        ▲
+                                           │        │
+Telegram  ◄──►  Telegram Bot API  ◄────────┤────────┘
+                                           │
+                                           └── Monitoring stack
+                                                ├── Prometheus ◄── node-exporter, cAdvisor
+                                                ├── Loki ◄── Grafana Alloy (container logs)
+                                                ├── Grafana (dashboards, via SSH tunnel)
+                                                └── Alertmanager ──► Telegram alerts
 ```
 
 - **Hermes Agent** runs in a container in gateway mode (Telegram polling).
@@ -22,7 +29,7 @@ Telegram  ──►  Telegram Bot API  ─────────────�
 
 ## Stack
 
-Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API
+Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter
 
 ## Project structure
 
@@ -39,7 +46,8 @@ Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · f
         ├── common/             # system update, base packages, timezone
         ├── security/           # ufw, SSH hardening, fail2ban
         ├── docker/             # Docker Engine + Compose from official repo
-        └── hermes/             # config, secrets (.env from Vault), compose up
+        ├── hermes/             # config, secrets (.env from Vault), compose up
+        └── monitoring/         # Prometheus, Grafana, Loki, Alloy, Alertmanager
 ```
 
 ## Deploy to a server
@@ -55,13 +63,30 @@ ansible-playbook playbook.yml
 
 The playbook is idempotent: a second run reports `changed=0`.
 
+## Monitoring
+
+A separate Docker Compose stack in `/opt/monitoring`, deployed by the `monitoring` role:
+
+- **Prometheus** scrapes host metrics (node-exporter) and container metrics (cAdvisor).
+- **Grafana** with provisioned datasources and the Node Exporter Full dashboard (no manual clicks).
+- **Loki + Grafana Alloy** collect logs from all containers; searchable in Grafana with LogQL, e.g. `{container="hermes"} |~ "ERROR"`.
+- **Alertmanager** sends alerts to Telegram: `HermesDown`, `TargetDown`, `HostHighMemory`, `HostDiskSpaceLow`, with resolved notifications.
+- No ports are exposed: Grafana, Prometheus and Alertmanager listen on `127.0.0.1` and are reached through an SSH tunnel:
+
+```bash
+ssh -L 3000:localhost:3000 user@server   # then open http://localhost:3000
+```
+
+Tested end to end: stopping the bot container triggers a `HermesDown` alert in Telegram within ~3 minutes, and a resolved message after it is back.
+
 ## Security
 
-- **Secrets** (bot token, API keys, Telegram IDs) are stored encrypted with **Ansible Vault**; the Vault password is kept outside the repo. On the server they are rendered into `.env` with `0600` permissions, and `no_log` keeps them out of Ansible output.
+- **Secrets** (bot token, API keys, Telegram IDs, Grafana admin password) are stored encrypted with **Ansible Vault**; the Vault password is kept outside the repo. On the server they are rendered into files with `0600` permissions, and `no_log` keeps them out of Ansible output.
 - **Firewall:** ufw denies all incoming traffic except SSH.
 - **SSH:** key-only authentication, root login disabled, `MaxAuthTries 3`.
 - **fail2ban** bans IPs after repeated failed SSH logins.
-- **Container:** image pinned by tag and digest; CPU and memory limits; data directory owned by the container user only.
+- **Containers:** images pinned to exact versions; CPU and memory limits; data directories owned by the container users only.
+- **Trade-off:** Grafana Alloy mounts the Docker socket read-only to read container logs. This is root-equivalent access, so Alloy is not exposed to the network.
 
 ## Problems and solutions
 
@@ -80,11 +105,17 @@ The playbook is idempotent: a second run reports `changed=0`.
 **Bot hung after moving to the server.** Diagnosed step by step: MTU was fine, a simple request to OpenRouter took 0.15s, but chat completions to the large free model timed out with 0 bytes, while the smaller model answered in 2.8s.
 → Switched the main model in `config.yaml` and redeployed with Ansible.
 
+**Locked out of Grafana with the correct password.** The browser kept auto-submitting an old saved password and triggered Grafana's brute-force protection (`login temporarily blocked`, found in container logs).
+→ Removed the saved password, waited out the lock, reset the admin password to the Vault value.
+
+**Alert messages were unreadable.** The default Telegram template listed every Docker label.
+→ Custom Alertmanager message template; wrapped it in `{% raw %}` because Ansible (Jinja2) and Alertmanager (Go templates) both use `{{ }}`.
+
 ## Roadmap
 
 - [x] Stage 1: Hermes in Docker Compose, Telegram bot, pinned image
 - [x] Stage 2: Ansible provisioning (common, security, docker, hermes roles) with Vault secrets
-- [ ] Stage 3: Monitoring: Prometheus, Grafana, Loki, Telegram alerts
+- [x] Stage 3: Monitoring: Prometheus, Grafana, Loki, Alloy, Alertmanager with Telegram alerts
 - [ ] Stage 4: Backups of agent data with restore script
 - [ ] Stage 5: CI/CD with GitHub Actions (lint, Trivy, deploy)
 - [ ] Stage 6: Cloud VPS (Terraform where supported) and optional local LLM via Ollama
