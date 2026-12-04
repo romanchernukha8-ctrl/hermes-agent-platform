@@ -37,6 +37,16 @@
     directory_mode: "0755"
   notify: Restart monitoring
 
+- name: Copy Loki and Alloy configs
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ monitoring_dir  }}/{{ item}}"
+    mode: "0644"
+  loop:
+    - loki-config.yml
+    - config.alloy
+  notify: Restart monitoring
+
 - name: Start monitoring stack
   community.docker.docker_compose_v2:
     project_src: "{{ monitoring_dir }}"
