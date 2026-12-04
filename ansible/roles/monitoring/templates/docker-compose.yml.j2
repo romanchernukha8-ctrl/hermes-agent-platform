@@ -39,6 +39,7 @@ services:
     pid: host
     command:
       - --path.rootfs=/host
+      - --collector.textfile.directory=/host/var/lib/node_exporter/textfile
     volumes:
       - /:/host:ro,rslave
 

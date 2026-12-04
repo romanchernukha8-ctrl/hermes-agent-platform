@@ -32,3 +32,11 @@ groups:
           severity: warning
         annotations:
           summary: "Less than 15% disk space left on /"
+
+      - alert: BackupTooOld
+        expr: (time() - hermes_backup_last_success_timestamp_seconds) > 26 * 3600 or absent(hermes_backup_last_success_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No successful Hermes backup in the last 26 hours"
