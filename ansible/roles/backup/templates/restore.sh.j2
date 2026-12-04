@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Managed by Ansible
+set -euo pipefail
+
+ARCHIVE="${1:?Usage: hermes-restore /path/to/hermes-data-*.tar.gz}"
+HERMES_DIR="{{ backup_hermes_dir }}"
+
+[ -f "$ARCHIVE" ] || { echo "Archive not found: $ARCHIVE"; exit 1; }
+tar -tzf "$ARCHIVE" > /dev/null   # verify before touching anything
+
+cd "$HERMES_DIR"
+docker compose stop hermes
+
+TS=$(date -u +%Y%m%d-%H%M%S)
+mv data "data.before-restore-$TS"
+tar -xzf "$ARCHIVE" -C "$HERMES_DIR"
+chown -R {{ backup_hermes_uid }}:{{ backup_hermes_uid }} data
+chmod 700 data
+
+docker compose start hermes
+echo "Restored from $ARCHIVE"
+echo "Previous data kept in $HERMES_DIR/data.before-restore-$TS"

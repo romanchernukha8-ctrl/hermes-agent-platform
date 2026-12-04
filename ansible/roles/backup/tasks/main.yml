@@ -1,0 +1,37 @@
+---
+- name: Create backup directory
+  ansible.builtin.file:
+    path: "{{ backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: "{{ node_exporter_textfile_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install backup script
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: /usr/local/bin/hermes-backup
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install restore script
+  ansible.builtin.template:
+    src: restore.sh.j2
+    dest: /usr/local/bin/hermes-restore
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Schedule daily backup at 03:15 UTC
+  ansible.builtin.cron:
+    name: Hermes daily backup
+    minute: "15"
+    hour: "3"
+    job: /usr/local/bin/hermes-backup >> /var/log/hermes-backup.log 2>&1

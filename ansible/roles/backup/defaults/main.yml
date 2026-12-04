@@ -1,0 +1,6 @@
+---
+backup_hermes_dir: /opt/hermes
+backup_hermes_uid: 10000
+backup_dir: /var/backups/hermes
+backup_keep_days: 7
+node_exporter_textfile_dir: /var/lib/node_exporter/textfile

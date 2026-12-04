@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Managed by Ansible
+set -euo pipefail
+
+HERMES_DIR="{{ backup_hermes_dir }}"
+BACKUP_DIR="{{ backup_dir }}"
+KEEP_DAYS="{{ backup_keep_days }}"
+TEXTFILE_DIR="{{ node_exporter_textfile_dir }}"
+TS=$(date -u +%Y%m%d-%H%M%S)
+ARCHIVE="$BACKUP_DIR/hermes-data-$TS.tar.gz"
+
+mkdir -p "$BACKUP_DIR"
+cd "$HERMES_DIR"
+
+# Stop the bot so files are consistent; always start it again, even on error
+docker compose stop hermes
+trap 'docker compose start hermes' EXIT
+tar -czf "$ARCHIVE" -C "$HERMES_DIR" data
+docker compose start hermes
+trap - EXIT
+
+chmod 600 "$ARCHIVE"
+tar -tzf "$ARCHIVE" > /dev/null   # verify the archive is readable
+
+# Rotation: delete archives older than KEEP_DAYS
+find "$BACKUP_DIR" -name 'hermes-data-*.tar.gz' -mtime +"$KEEP_DAYS" -delete
+
+# Metrics for Prometheus (node-exporter textfile collector)
+SIZE=$(stat -c %s "$ARCHIVE")
+TMP="$TEXTFILE_DIR/hermes_backup.prom.$$"
+cat > "$TMP" <<EOF
+# HELP hermes_backup_last_success_timestamp_seconds Time of the last successful backup
+# TYPE hermes_backup_last_success_timestamp_seconds gauge
+hermes_backup_last_success_timestamp_seconds $(date +%s)
+# HELP hermes_backup_last_size_bytes Size of the last backup archive
+# TYPE hermes_backup_last_size_bytes gauge
+hermes_backup_last_size_bytes $SIZE
+EOF
+mv "$TMP" "$TEXTFILE_DIR/hermes_backup.prom"
+
+echo "Backup OK: $ARCHIVE ($SIZE bytes)"
