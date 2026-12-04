@@ -1,0 +1,34 @@
+groups:
+  - name: hermes
+    rules:
+      - alert: HermesDown
+        expr: absent(container_last_seen{name="hermes"}) or (time() - container_last_seen{name="hermes"}) > 60
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Hermes bot container is down"
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring target {{ $labels.job }} is down"
+
+      - alert: HostHighMemory
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory usage is above 90%"
+
+      - alert: HostDiskSpaceLow
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100 < 15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 15% disk space left on /"

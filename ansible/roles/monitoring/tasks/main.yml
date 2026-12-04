@@ -45,6 +45,17 @@
   loop:
     - loki-config.yml
     - config.alloy
+    - alerts.yml
+  notify: Restart monitoring
+
+- name: Render Alertmanager config (contains secrets)
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: "{{ monitoring_dir }}/alertmanager.yml"
+    owner: "65534"
+    group: "65534"
+    mode: "0600"
+  no_log: true
   notify: Restart monitoring
 
 - name: Start monitoring stack

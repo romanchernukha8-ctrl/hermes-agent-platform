@@ -1,0 +1,20 @@
+# Managed by Ansible
+route:
+  receiver: telegram
+  group_by: ["alertname"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token: "{{ vault_telegram_bot_token }}"
+        chat_id: {{ vault_telegram_home_channel }}
+        parse_mode: HTML
+        send_resolved: true
+        message: |
+          {% raw %}{{ if eq .Status "firing" }}🔥 <b>FIRING</b>{{ else }}✅ <b>RESOLVED</b>{{ end }}
+          {{ range .Alerts }}<b>{{ .Labels.alertname }}</b> [{{ .Labels.severity }}]
+          {{ .Annotations.summary }}
+          {{ end }}{% endraw %}

@@ -6,3 +6,4 @@ cadvisor_version: v0.60.6
 grafana_version: 13.3.2
 loki_version: 3.7.9
 alloy_version: v1.22.0
+alertmanager_version: v0.34.0
