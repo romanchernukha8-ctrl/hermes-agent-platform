@@ -1,8 +1,8 @@
 # Hermes Agent Platform
 
-Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed and monitoring with Telegram alerts is set up with one Ansible command.
+Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed, and monitoring with Telegram alerts and daily backups are set up with one Ansible command.
 
-The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, and (next stages) backups and CI/CD.
+The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, tested backups, and (next stage) CI/CD.
 
 ## Architecture
 
@@ -10,6 +10,7 @@ The goal of this project is the infrastructure around the agent: secure provisio
                  ansible-playbook
 Workstation  ─────────────────────►  Ubuntu server
 (git repo)                            ├── ufw · SSH hardening · fail2ban
+                                      ├── cron: hermes-backup ──► /var/backups/hermes
                                       └── Docker
                                            ├── Hermes Agent ──► OpenRouter (LLM)
                                            │        ▲
@@ -29,7 +30,7 @@ Telegram  ◄──►  Telegram Bot API  ◄────────┤──�
 
 ## Stack
 
-Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter
+Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter · Bash · cron
 
 ## Project structure
 
@@ -47,7 +48,8 @@ Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · f
         ├── security/           # ufw, SSH hardening, fail2ban
         ├── docker/             # Docker Engine + Compose from official repo
         ├── hermes/             # config, secrets (.env from Vault), compose up
-        └── monitoring/         # Prometheus, Grafana, Loki, Alloy, Alertmanager
+        ├── monitoring/         # Prometheus, Grafana, Loki, Alloy, Alertmanager
+        └── backup/             # backup/restore scripts, cron, backup metrics
 ```
 
 ## Deploy to a server
@@ -70,7 +72,7 @@ A separate Docker Compose stack in `/opt/monitoring`, deployed by the `monitorin
 - **Prometheus** scrapes host metrics (node-exporter) and container metrics (cAdvisor).
 - **Grafana** with provisioned datasources and the Node Exporter Full dashboard (no manual clicks).
 - **Loki + Grafana Alloy** collect logs from all containers; searchable in Grafana with LogQL, e.g. `{container="hermes"} |~ "ERROR"`.
-- **Alertmanager** sends alerts to Telegram: `HermesDown`, `TargetDown`, `HostHighMemory`, `HostDiskSpaceLow`, with resolved notifications.
+- **Alertmanager** sends alerts to Telegram: `HermesDown`, `TargetDown`, `HostHighMemory`, `HostDiskSpaceLow`, `BackupTooOld`, with resolved notifications.
 - No ports are exposed: Grafana, Prometheus and Alertmanager listen on `127.0.0.1` and are reached through an SSH tunnel:
 
 ```bash
@@ -79,6 +81,22 @@ ssh -L 3000:localhost:3000 user@server   # then open http://localhost:3000
 
 Tested end to end: stopping the bot container triggers a `HermesDown` alert in Telegram within ~3 minutes, and a resolved message after it is back.
 
+## Backups
+
+The `backup` role installs two scripts and a daily cron job:
+
+- `hermes-backup` stops the bot for a few seconds, archives `/opt/hermes/data` (memory, skills, sessions, config), verifies the archive, keeps 7 days of backups in `/var/backups/hermes` (`0600`, root only) and starts the bot again, even on failure (`trap`).
+- `hermes-restore <archive>` stops the bot, keeps the current data as `data.before-restore-<time>`, restores the archive, fixes ownership and starts the bot.
+- Cron runs the backup daily at 03:15 UTC.
+- The script exports `hermes_backup_last_success_timestamp_seconds` through the node-exporter textfile collector; the `BackupTooOld` alert fires in Telegram if there is no successful backup for 26 hours.
+
+```bash
+sudo hermes-backup
+sudo sh -c 'hermes-restore $(ls -t /var/backups/hermes/hermes-data-*.tar.gz | head -1)'
+```
+
+**Restore drill (tested):** the bot was asked to remember a code word → backup → `data/` deleted → server rebuilt with Ansible (bot had no memory, `HermesDown` alert fired) → `hermes-restore` → the bot remembered the code word again, and a following playbook run reported `changed=0`.
+
 ## Security
 
 - **Secrets** (bot token, API keys, Telegram IDs, Grafana admin password) are stored encrypted with **Ansible Vault**; the Vault password is kept outside the repo. On the server they are rendered into files with `0600` permissions, and `no_log` keeps them out of Ansible output.
@@ -86,6 +104,7 @@ Tested end to end: stopping the bot container triggers a `HermesDown` alert in T
 - **SSH:** key-only authentication, root login disabled, `MaxAuthTries 3`.
 - **fail2ban** bans IPs after repeated failed SSH logins.
 - **Containers:** images pinned to exact versions; CPU and memory limits; data directories owned by the container users only.
+- **Backups** contain secrets, so archives and the backup directory are readable by root only.
 - **Trade-off:** Grafana Alloy mounts the Docker socket read-only to read container logs. This is root-equivalent access, so Alloy is not exposed to the network.
 
 ## Problems and solutions
@@ -111,11 +130,17 @@ Tested end to end: stopping the bot container triggers a `HermesDown` alert in T
 **Alert messages were unreadable.** The default Telegram template listed every Docker label.
 → Custom Alertmanager message template; wrapped it in `{% raw %}` because Ansible (Jinja2) and Alertmanager (Go templates) both use `{{ }}`.
 
+**Broken alert rules took Prometheus down.** A YAML error in `alerts.yml` put Prometheus into a restart loop (`did not find expected ','`, found in container logs).
+→ Fixed the file; YAML and `promtool check rules` validation will run in CI before deploy.
+
+**Restore command found no archives.** `sudo hermes-restore $(ls /var/backups/hermes/*.tar.gz)` failed: the glob was expanded by the unprivileged user before `sudo`, and the backup directory is root-only (`0700`).
+→ Run the whole command as root: `sudo sh -c 'hermes-restore $(ls -t ... | head -1)'`.
+
 ## Roadmap
 
 - [x] Stage 1: Hermes in Docker Compose, Telegram bot, pinned image
 - [x] Stage 2: Ansible provisioning (common, security, docker, hermes roles) with Vault secrets
 - [x] Stage 3: Monitoring: Prometheus, Grafana, Loki, Alloy, Alertmanager with Telegram alerts
-- [ ] Stage 4: Backups of agent data with restore script
-- [ ] Stage 5: CI/CD with GitHub Actions (lint, Trivy, deploy)
+- [x] Stage 4: Backups with rotation, restore script, backup alert and a tested restore drill
+- [ ] Stage 5: CI/CD with GitHub Actions (lint, promtool, Trivy, deploy)
 - [ ] Stage 6: Cloud VPS (Terraform where supported) and optional local LLM via Ollama
