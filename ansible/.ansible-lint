@@ -1,0 +1,4 @@
+exclude_paths:
+  - group_vars/hermes/vault.yml
+  - roles/hermes/files/config.yaml
+  - roles/monitoring/files/grafana/dashboards/

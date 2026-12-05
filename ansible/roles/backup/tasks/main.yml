@@ -9,7 +9,7 @@
 
 - name: Create node-exporter textfile directory
   ansible.builtin.file:
-    path: "{{ node_exporter_textfile_dir }}"
+    path: "{{ backup_textfile_dir }}"
     state: directory
     mode: "0755"
 

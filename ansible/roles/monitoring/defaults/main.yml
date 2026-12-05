@@ -1,9 +1,9 @@
 ---
 monitoring_dir: /opt/monitoring
-prometheus_version: v3.16.0
-node_exporter_version: v1.13.1
-cadvisor_version: v0.60.6
-grafana_version: 13.3.2
-loki_version: 3.7.9
-alloy_version: v1.22.0
-alertmanager_version: v0.34.0
+monitoring_prometheus_version: v3.16.0
+monitoring_node_exporter_version: v1.13.1
+monitoring_cadvisor_version: v0.60.6
+monitoring_grafana_version: 13.3.2
+monitoring_loki_version: 3.7.9
+monitoring_alloy_version: v1.22.0
+monitoring_alertmanager_version: v0.34.0

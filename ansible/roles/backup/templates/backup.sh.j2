@@ -5,7 +5,7 @@ set -euo pipefail
 HERMES_DIR="{{ backup_hermes_dir }}"
 BACKUP_DIR="{{ backup_dir }}"
 KEEP_DAYS="{{ backup_keep_days }}"
-TEXTFILE_DIR="{{ node_exporter_textfile_dir }}"
+TEXTFILE_DIR="{{ backup_textfile_dir }}"
 TS=$(date -u +%Y%m%d-%H%M%S)
 ARCHIVE="$BACKUP_DIR/hermes-data-$TS.tar.gz"
 

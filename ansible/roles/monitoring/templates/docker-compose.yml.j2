@@ -1,7 +1,7 @@
 # Managed by Ansible
 services:
   prometheus:
-    image: prom/prometheus:{{ prometheus_version }}
+    image: prom/prometheus:{{ monitoring_prometheus_version }}
     container_name: prometheus
     restart: unless-stopped
     command:
@@ -20,7 +20,7 @@ services:
           memory: 512M
 
   alertmanager:
-    image: prom/alertmanager:{{ alertmanager_version }}
+    image: prom/alertmanager:{{ monitoring_alertmanager_version }}
     container_name: alertmanager
     restart: unless-stopped
     command:
@@ -33,7 +33,7 @@ services:
       - "127.0.0.1:9093:9093"
 
   node-exporter:
-    image: prom/node-exporter:{{ node_exporter_version }}
+    image: prom/node-exporter:{{ monitoring_node_exporter_version }}
     container_name: node-exporter
     restart: unless-stopped
     pid: host
@@ -44,7 +44,7 @@ services:
       - /:/host:ro,rslave
 
   cadvisor:
-    image: ghcr.io/google/cadvisor:{{ cadvisor_version }}
+    image: ghcr.io/google/cadvisor:{{ monitoring_cadvisor_version }}
     container_name: cadvisor
     restart: unless-stopped
     privileged: true
@@ -58,7 +58,7 @@ services:
       - /dev/disk/:/dev/disk:ro
 
   grafana:
-    image: grafana/grafana:{{ grafana_version }}
+    image: grafana/grafana:{{ monitoring_grafana_version }}
     container_name: grafana
     restart: unless-stopped
     env_file: .env
@@ -73,7 +73,7 @@ services:
       - loki
 
   loki:
-    image: grafana/loki:{{ loki_version }}
+    image: grafana/loki:{{ monitoring_loki_version }}
     container_name: loki
     restart: unless-stopped
     command:
@@ -87,7 +87,7 @@ services:
           memory: 512M
 
   alloy:
-    image: grafana/alloy:{{ alloy_version }}
+    image: grafana/alloy:{{ monitoring_alloy_version }}
     container_name: alloy
     restart: unless-stopped
     command:

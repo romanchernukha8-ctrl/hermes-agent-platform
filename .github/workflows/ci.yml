@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: YAML and Ansible lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install linters
+        run: |
+          pipx install yamllint
+          pipx install --include-deps ansible-lint
+
+      - name: yamllint
+        run: yamllint .
+
+      - name: ansible-lint
+        working-directory: ansible
+        run: |
+          # Vault password is not available in CI: use a dummy file,
+          # encrypted vars are excluded from linting anyway
+          mkdir -p ~/.ansible && echo dummy > ~/.ansible/vault_pass
+          ansible-lint
+
+  prometheus:
+    name: Prometheus config and alert rules
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: promtool check config (includes alerts.yml)
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/ansible/roles/monitoring/files:/etc/prometheus:ro" \
+            prom/prometheus:v3.16.0 check config /etc/prometheus/prometheus.yml
+
+  compose:
+    name: Docker Compose validation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: docker compose config
+        run: docker compose -f docker-compose.yml config --quiet
+
+  security:
+    name: Trivy security scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Scan IaC and configs for misconfigurations
+        run: |
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 \
+            config --severity HIGH,CRITICAL /src
+
+      - name: Scan Hermes image for CVEs (report only)
+        run: |
+          docker run --rm aquasec/trivy:0.77.0 \
+            image --severity CRITICAL --ignore-unfixed --no-progress \
+            nousresearch/hermes-agent:v0.23.5

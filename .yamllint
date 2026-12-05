@@ -1,0 +1,16 @@
+extends: default
+
+rules:
+  line-length:
+    max: 160
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  document-start: disable
+  comments:
+    min-spaces-from-content: 1
+
+ignore: |
+  ansible/group_vars/hermes/vault.yml
+  ansible/roles/monitoring/files/grafana/dashboards/
+  ansible/roles/hermes/files/config.yaml

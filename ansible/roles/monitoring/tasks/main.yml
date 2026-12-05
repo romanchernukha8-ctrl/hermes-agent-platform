@@ -40,7 +40,7 @@
 - name: Copy Loki and Alloy configs
   ansible.builtin.copy:
     src: "{{ item }}"
-    dest: "{{ monitoring_dir  }}/{{ item}}"
+    dest: "{{ monitoring_dir }}/{{ item }}"
     mode: "0644"
   loop:
     - loki-config.yml
