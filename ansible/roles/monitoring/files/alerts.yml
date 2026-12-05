@@ -7,7 +7,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Hermes bot container is down"
+          summary: {"Hermes bot container is down"
 
       - alert: TargetDown
         expr: up == 0
