@@ -65,6 +65,7 @@ jobs:
 
       - name: Scan Hermes image for CVEs (report only)
         run: |
+          IMAGE=$(docker compose -f docker-compose.yml config --images)
+          echo "Scanning $IMAGE"
           docker run --rm aquasec/trivy:0.77.0 \
-            image --severity CRITICAL --ignore-unfixed --no-progress \
-            nousresearch/hermes-agent:v0.23.5
+            image --severity CRITICAL --ignore-unfixed --no-progress "$IMAGE"
