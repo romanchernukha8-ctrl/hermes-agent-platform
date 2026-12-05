@@ -1,8 +1,10 @@
 # Hermes Agent Platform
 
-Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed, and monitoring with Telegram alerts and daily backups are set up with one Ansible command.
+[![CI](https://github.com/romanchernukha8-ctrl/hermes-agent-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/romanchernukha8-ctrl/hermes-agent-platform/actions/workflows/ci.yml)
 
-The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, tested backups, and (next stage) CI/CD.
+Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed, and monitoring with Telegram alerts and daily backups are set up with one Ansible command. Every change is validated by a CI pipeline before it can reach `main`.
+
+The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, tested backups and CI.
 
 ## Architecture
 
@@ -10,10 +12,11 @@ The goal of this project is the infrastructure around the agent: secure provisio
                  ansible-playbook
 Workstation  ─────────────────────►  Ubuntu server
 (git repo)                            ├── ufw · SSH hardening · fail2ban
-                                      ├── cron: hermes-backup ──► /var/backups/hermes
-                                      └── Docker
-                                           ├── Hermes Agent ──► OpenRouter (LLM)
-                                           │        ▲
+     │                                ├── cron: hermes-backup ──► /var/backups/hermes
+     │ pull request                   └── Docker
+     ▼                                     ├── Hermes Agent ──► OpenRouter (LLM)
+GitHub Actions CI                          │        ▲
+(lint · promtool · Trivy)                  │        │
                                            │        │
 Telegram  ◄──►  Telegram Bot API  ◄────────┤────────┘
                                            │
@@ -30,15 +33,19 @@ Telegram  ◄──►  Telegram Bot API  ◄────────┤──�
 
 ## Stack
 
-Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter · Bash · cron
+Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter · Bash · cron · GitHub Actions · yamllint · ansible-lint · Trivy
 
 ## Project structure
 
 ```
 .
+├── .github/workflows/ci.yml    # CI pipeline
+├── .yamllint                   # YAML lint rules
 ├── docker-compose.yml          # Hermes service, pinned image, resource limits
 └── ansible/
     ├── ansible.cfg
+    ├── .ansible-lint           # ansible-lint exclusions
+    ├── requirements.yml        # Ansible collections
     ├── inventory.ini
     ├── playbook.yml
     ├── group_vars/hermes/
@@ -64,6 +71,24 @@ ansible-playbook playbook.yml
 ```
 
 The playbook is idempotent: a second run reports `changed=0`.
+
+## CI
+
+GitHub Actions runs four parallel jobs on every pull request and every push to `main`:
+
+| Job | What it checks |
+|---|---|
+| YAML and Ansible lint | `yamllint` for all YAML, `ansible-lint` for roles and playbook |
+| Prometheus config and alert rules | `promtool check config` (also validates `alerts.yml`) |
+| Docker Compose validation | `docker compose config` |
+| Trivy security scan | misconfigurations in IaC and configs; CVE report for the Hermes image |
+
+- `main` is protected by a ruleset: all four checks must pass before merging, force pushes and branch deletion are blocked. All changes go through pull requests.
+- The workflow has read-only permissions (`contents: read`).
+- Trivy runs from the official image pinned to an exact version instead of a third-party action (supply chain risk).
+- The CVE scan of the upstream Hermes image is report-only: those vulnerabilities can't be fixed in this repo, so they don't block the pipeline.
+
+**Tested:** a pull request with an intentionally broken alert rule failed the lint and promtool jobs, and merging was blocked.
 
 ## Monitoring
 
@@ -131,10 +156,13 @@ sudo sh -c 'hermes-restore $(ls -t /var/backups/hermes/hermes-data-*.tar.gz | he
 → Custom Alertmanager message template; wrapped it in `{% raw %}` because Ansible (Jinja2) and Alertmanager (Go templates) both use `{{ }}`.
 
 **Broken alert rules took Prometheus down.** A YAML error in `alerts.yml` put Prometheus into a restart loop (`did not find expected ','`, found in container logs).
-→ Fixed the file; YAML and `promtool check rules` validation will run in CI before deploy.
+→ Fixed the file and added `yamllint` and `promtool` to CI, so the same mistake is now caught before merge.
 
 **Restore command found no archives.** `sudo hermes-restore $(ls /var/backups/hermes/*.tar.gz)` failed: the glob was expanded by the unprivileged user before `sudo`, and the backup directory is root-only (`0700`).
 → Run the whole command as root: `sudo sh -c 'hermes-restore $(ls -t ... | head -1)'`.
+
+**ansible-lint flagged variable names.** Role variables like `grafana_version` could collide across roles.
+→ Prefixed them with the role name (`monitoring_grafana_version`) and confirmed the refactoring with a playbook run: no template on the server changed.
 
 ## Roadmap
 
@@ -142,5 +170,6 @@ sudo sh -c 'hermes-restore $(ls -t /var/backups/hermes/hermes-data-*.tar.gz | he
 - [x] Stage 2: Ansible provisioning (common, security, docker, hermes roles) with Vault secrets
 - [x] Stage 3: Monitoring: Prometheus, Grafana, Loki, Alloy, Alertmanager with Telegram alerts
 - [x] Stage 4: Backups with rotation, restore script, backup alert and a tested restore drill
-- [ ] Stage 5: CI/CD with GitHub Actions (lint, promtool, Trivy, deploy)
+- [x] Stage 5a: CI with GitHub Actions (yamllint, ansible-lint, promtool, compose, Trivy) and a protected `main` branch
+- [ ] Stage 5b: CD: automatic deploy with Ansible after merge (needs a server reachable from GitHub)
 - [ ] Stage 6: Cloud VPS (Terraform where supported) and optional local LLM via Ollama
