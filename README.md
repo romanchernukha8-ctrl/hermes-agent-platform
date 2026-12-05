@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/romanchernukha8-ctrl/hermes-agent-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/romanchernukha8-ctrl/hermes-agent-platform/actions/workflows/ci.yml)
 
-Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed, and monitoring with Telegram alerts and daily backups are set up with one Ansible command. Every change is validated by a CI pipeline before it can reach `main`.
+Self-hosted AI agent ([Hermes Agent](https://hermes-agent.nousresearch.com/) by Nous Research) with a Telegram interface. A fresh Ubuntu server is provisioned, the bot is deployed, and monitoring with Telegram alerts and daily backups are set up with one Ansible command. Every change is validated by a CI pipeline before it can reach `main`, and dependency updates arrive as pull requests from Dependabot.
 
-The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, tested backups and CI.
+The goal of this project is the infrastructure around the agent: secure provisioning, secrets management, version pinning, monitoring and alerting, tested backups, CI and automated dependency updates.
 
 ## Architecture
 
@@ -17,6 +17,7 @@ Workstation  ─────────────────────► 
      ▼                                     ├── Hermes Agent ──► OpenRouter (LLM)
 GitHub Actions CI                          │        ▲
 (lint · promtool · Trivy)                  │        │
+Dependabot (update PRs)                    │        │
                                            │        │
 Telegram  ◄──►  Telegram Bot API  ◄────────┤────────┘
                                            │
@@ -33,13 +34,15 @@ Telegram  ◄──►  Telegram Bot API  ◄────────┤──�
 
 ## Stack
 
-Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.5 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter · Bash · cron · GitHub Actions · yamllint · ansible-lint · Trivy
+Ubuntu 24.04 · Ansible · Ansible Vault · Docker · Docker Compose · ufw · fail2ban · Hermes Agent v0.23.6 · OpenRouter · Telegram Bot API · Prometheus · Grafana · Loki · Grafana Alloy · Alertmanager · cAdvisor · node-exporter · Bash · cron · GitHub Actions · yamllint · ansible-lint · Trivy · Dependabot
 
 ## Project structure
 
 ```
 .
-├── .github/workflows/ci.yml    # CI pipeline
+├── .github/
+│   ├── workflows/ci.yml        # CI pipeline
+│   └── dependabot.yml          # weekly update PRs for Actions and the Hermes image
 ├── .yamllint                   # YAML lint rules
 ├── docker-compose.yml          # Hermes service, pinned image, resource limits
 └── ansible/
@@ -86,9 +89,22 @@ GitHub Actions runs four parallel jobs on every pull request and every push to `
 - `main` is protected by a ruleset: all four checks must pass before merging, force pushes and branch deletion are blocked. All changes go through pull requests.
 - The workflow has read-only permissions (`contents: read`).
 - Trivy runs from the official image pinned to an exact version instead of a third-party action (supply chain risk).
-- The CVE scan of the upstream Hermes image is report-only: those vulnerabilities can't be fixed in this repo, so they don't block the pipeline.
+- The CVE scan reads the image from `docker-compose.yml` (single source of truth), so it always scans the version that is actually deployed. It is report-only: upstream vulnerabilities can't be fixed in this repo.
 
 **Tested:** a pull request with an intentionally broken alert rule failed the lint and promtool jobs, and merging was blocked.
+
+## Dependency updates
+
+Dependabot checks weekly for new versions of GitHub Actions and of the Hermes image in `docker-compose.yml` and opens a pull request that updates both the tag and the digest. The update flow:
+
+1. Dependabot opens a PR → CI runs all four checks.
+2. Review the diff and the release notes, merge.
+3. Deploy to the staging VM with `ansible-playbook playbook.yml`, check the version and that the bot answers.
+4. If something breaks, revert the PR on GitHub and redeploy.
+
+**Done once already:** Hermes `v0.23.5 → v0.23.6` went through this flow end to end.
+
+Limitation: monitoring image versions live in an Ansible template (`docker-compose.yml.j2`), which Dependabot can't parse, so they are updated manually.
 
 ## Monitoring
 
@@ -130,6 +146,7 @@ sudo sh -c 'hermes-restore $(ls -t /var/backups/hermes/hermes-data-*.tar.gz | he
 - **fail2ban** bans IPs after repeated failed SSH logins.
 - **Containers:** images pinned to exact versions; CPU and memory limits; data directories owned by the container users only.
 - **Backups** contain secrets, so archives and the backup directory are readable by root only.
+- **Supply chain:** pinned image digests, pinned Trivy version, read-only CI permissions, Dependabot update PRs reviewed before merge.
 - **Trade-off:** Grafana Alloy mounts the Docker socket read-only to read container logs. This is root-equivalent access, so Alloy is not exposed to the network.
 
 ## Problems and solutions
@@ -164,12 +181,15 @@ sudo sh -c 'hermes-restore $(ls -t /var/backups/hermes/hermes-data-*.tar.gz | he
 **ansible-lint flagged variable names.** Role variables like `grafana_version` could collide across roles.
 → Prefixed them with the role name (`monitoring_grafana_version`) and confirmed the refactoring with a playbook run: no template on the server changed.
 
+**CI scanned an outdated image.** After Dependabot bumped Hermes to v0.23.6, the Trivy step still scanned v0.23.5, because the image was hardcoded in the workflow.
+→ The workflow now reads the image from `docker-compose.yml` with `docker compose config --images`.
+
 ## Roadmap
 
 - [x] Stage 1: Hermes in Docker Compose, Telegram bot, pinned image
 - [x] Stage 2: Ansible provisioning (common, security, docker, hermes roles) with Vault secrets
 - [x] Stage 3: Monitoring: Prometheus, Grafana, Loki, Alloy, Alertmanager with Telegram alerts
 - [x] Stage 4: Backups with rotation, restore script, backup alert and a tested restore drill
-- [x] Stage 5a: CI with GitHub Actions (yamllint, ansible-lint, promtool, compose, Trivy) and a protected `main` branch
+- [x] Stage 5a: CI with GitHub Actions, protected `main`, Dependabot update PRs
 - [ ] Stage 5b: CD: automatic deploy with Ansible after merge (needs a server reachable from GitHub)
-- [ ] Stage 6: Cloud VPS (Terraform where supported) and optional local LLM via Ollama
+- [ ] Stage 6: Cloud VPS and optional local LLM via Ollama
