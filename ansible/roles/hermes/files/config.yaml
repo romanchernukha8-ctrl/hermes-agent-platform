@@ -2520,7 +2520,7 @@ _default_plugins_installed:
 auxiliary:
   vision:
     provider: openrouter
-    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    model: nvidia/nemotron-3.5-super-vl:free
   compression:
     provider: openrouter
     model: nvidia/nemotron-3.5-lightning:free
