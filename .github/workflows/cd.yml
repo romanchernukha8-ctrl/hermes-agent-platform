@@ -1,0 +1,56 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Install Ansible
+        run: |
+          pipx install --include-deps ansible
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Configure SSH and Vault
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          ANSIBLE_VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+        run: |
+          install -m 700 -d ~/.ssh ~/.ansible
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s' "$ANSIBLE_VAULT_PASSWORD" > ~/.ansible/vault_pass
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts ~/.ansible/vault_pass
+
+      - name: Deploy to production
+        working-directory: ansible
+        run: ansible-playbook -i inventories/production.ini playbook.yml
+
+      - name: Smoke test
+        run: |
+          sleep 20
+          ssh deploy@62.83.157.141 "sudo docker inspect -f '{{.State.Running}}' hermes" | grep -qx true
+          echo "hermes is running"
+
+      - name: Cleanup secrets
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519 ~/.ansible/vault_pass
